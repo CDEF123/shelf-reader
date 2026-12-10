@@ -1,0 +1,9 @@
+{
+	"appId": "com.shelf.reader",
+	"appName": "Shelf Reader",
+	"webDir": "www",
+	"android": {
+		"adjustMarginsForEdgeToEdge": "auto",
+		"webContentsDebuggingEnabled": false
+	}
+}

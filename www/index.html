@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Shelf Reader</title>
+<script src="lib/jszip.min.js"></script>
+<script src="lib/epub.min.js"></script>
+<script src="lib/pdf.min.js"></script>
+<script>pdfjsLib.GlobalWorkerOptions.workerSrc="lib/pdf.worker.min.js";</script>
+<style>
+@font-face{font-family:Literata;font-weight:400;font-display:swap;src:url(fonts/literata-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:Literata;font-weight:600;font-display:swap;src:url(fonts/literata-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:Figtree;font-weight:400;font-display:swap;src:url(fonts/figtree-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:Figtree;font-weight:600;font-display:swap;src:url(fonts/figtree-latin-600-normal.woff2) format("woff2")}
+:root{--bg:#E9EEF3;--surface:#FFFFFF;--ink:#16233A;--muted:#5D6B80;--accent:#2E6E62;--line:#CBD4DF;color-scheme:light;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121A26;--surface:#1C2635;--ink:#E4E9F0;--muted:#94A2B6;--accent:#6CC2AE;--line:#2C394C;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#121A26;--surface:#1C2635;--ink:#E4E9F0;--muted:#94A2B6;--accent:#6CC2AE;--line:#2C394C;color-scheme:dark}
+*,*::before,*::after{box-sizing:inherit}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+body{height:100dvh}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif}
+.screen{display:none;height:100%;flex-direction:column}
+.screen.on{display:flex}
+h1,h2{font-family:Literata,Georgia,serif;font-weight:600;margin:0}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+#home{justify-content:center;align-items:center;padding:24px;text-align:center;gap:10px}
+#home h1{font-size:clamp(44px,14vw,72px);line-height:1;letter-spacing:-.02em}
+#home p{color:var(--muted);margin:0 0 28px}
+.big{width:min(320px,100%);padding:16px;border-radius:14px;font-weight:600;font-size:17px}
+.primary{background:var(--accent);color:var(--bg)}
+.ghost{border:2px solid var(--ink)}
+.bar{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--surface)}
+.bar h2{flex:1;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.icon{width:42px;height:42px;border-radius:10px;font-size:22px;display:grid;place-items:center;flex:none}
+.icon:active{background:var(--line)}
+#grid{flex:1;overflow:auto;padding:18px;display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:22px 16px;align-content:start}
+.card{text-align:left;position:relative}
+.cover{aspect-ratio:2/3;width:100%;border-radius:6px;object-fit:cover;background:var(--surface);box-shadow:0 6px 16px -6px rgba(10,20,40,.45);display:grid;place-items:center;font-family:Literata,serif;font-size:13px;color:var(--muted);padding:10px;text-align:center}
+.card span{display:block;margin-top:8px;font-size:14px;font-weight:600;line-height:1.3;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.del{position:absolute;top:4px;right:4px;width:28px;height:28px;border-radius:50%;background:var(--surface);opacity:.9;font-size:14px}
+.empty{grid-column:1/-1;text-align:center;color:var(--muted);padding:60px 10px}
+#view{flex:1;min-height:0;position:relative;overflow:hidden;display:flex;justify-content:center;align-items:center;background:#FFFFFF}
+#view.pdf{display:block;overflow:auto;text-align:center;padding:6px 0;background:var(--bg)}
+#view canvas{display:inline-block;vertical-align:top;box-shadow:0 2px 10px rgba(0,0,0,.25);background:#fff}
+.mid{display:flex;align-items:center;gap:8px;min-width:0}
+.nav .sm{width:42px;height:42px;font-size:16px;font-weight:600}
+.nav{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;border-top:1px solid var(--line);background:var(--surface)}
+.nav .icon{width:64px;height:48px;background:var(--bg);font-size:26px}
+#pg{color:var(--muted);font-size:13px;text-align:center}
+#marks{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;z-index:5}
+#marks.on{display:flex}
+.sheet{background:var(--surface);width:100%;max-height:70%;overflow:auto;border-radius:18px 18px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom,0px))}
+.mk{display:flex;align-items:center;border-bottom:1px solid var(--line)}
+.mk button:first-child{flex:1;text-align:left;padding:14px 4px}
+#toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;display:none;z-index:9}
+</style>
+</head>
+<body>
+<section id="home" class="screen on">
+  <h1>Shelf</h1>
+  <p>Your EPUB and PDF books, kept on this phone.</p>
+  <button class="big primary" id="openLib">Open existing book</button>
+  <button class="big ghost" id="upBtn">Upload book</button>
+  <input type="file" id="file" multiple hidden>
+</section>
+
+<section id="library" class="screen">
+  <div class="bar"><button class="icon" data-go="home" aria-label="Home">‹</button><h2>Your books</h2><button class="icon" id="upBtn2" aria-label="Upload book">+</button></div>
+  <div id="grid"></div>
+</section>
+
+<section id="reader" class="screen">
+  <div class="bar"><button class="icon" id="closeBook" aria-label="Back to books">‹</button><h2 id="rtitle"></h2>
+    <button class="icon" id="markBtn" aria-label="Bookmark this page">☆</button>
+    <button class="icon" id="listBtn" aria-label="Show bookmarks">☰</button></div>
+  <div id="view"></div>
+  <div class="nav"><button class="icon" id="prev" aria-label="Previous page">←</button><div class="mid"><button class="icon sm" id="smaller" aria-label="Smaller text">A−</button><div id="pg"></div><button class="icon sm" id="bigger" aria-label="Bigger text">A+</button></div><button class="icon" id="next" aria-label="Next page">→</button></div>
+</section>
+
+<div id="marks"><div class="sheet"><h2 style="font-size:20px;margin-bottom:8px">Bookmarks</h2><div id="mlist"></div></div></div>
+<div id="toast"></div>
+
+<script>
+const $=s=>document.querySelector(s);
+let db,cur=null,book=null,rend=null,pdf=null,label='',busy=false,fixed=false;
+const isDark=()=>matchMedia('(prefers-color-scheme: dark)').matches;
+function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(e._t);e._t=setTimeout(()=>e.style.display='none',2200)}
+function show(id){document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id))}
+document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>show(b.dataset.go));
+
+/* ---------- storage (IndexedDB, all on-device) ---------- */
+function openDB(){return new Promise((res,rej)=>{const r=indexedDB.open('shelf',1);
+  r.onupgradeneeded=()=>{r.result.createObjectStore('meta',{keyPath:'id'});r.result.createObjectStore('files')};
+  r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+function tx(store,mode,fn){return new Promise((res,rej)=>{const t=db.transaction(store,mode);const r=fn(t.objectStore(store));
+  t.oncomplete=()=>res(r&&r.result);t.onerror=()=>rej(t.error)})}
+const allMeta=()=>tx('meta','readonly',s=>s.getAll());
+const saveMeta=m=>tx('meta','readwrite',s=>s.put(m)).catch(()=>{});
+const getFile=id=>tx('files','readonly',s=>s.get(id));
+
+/* ---------- upload ---------- */
+$('#upBtn').onclick=$('#upBtn2').onclick=()=>$('#file').click();
+$('#file').onchange=async e=>{
+  const files=[...e.target.files];e.target.value='';if(!files.length)return;
+  toast('Adding '+files.length+' book'+(files.length>1?'s':'')+'…');
+  for(const f of files){
+    if(!/\.(epub|pdf)$/i.test(f.name)){toast('“'+f.name+'” is not an EPUB or PDF');continue}
+    try{
+      const buf=await f.arrayBuffer();const type=/\.pdf$/i.test(f.name)||f.type==='application/pdf'?'pdf':'epub';
+      const info=type==='pdf'?await pdfInfo(buf):await epubInfo(buf);
+      const id=Date.now()+'-'+Math.random().toString(36).slice(2,7);
+      await tx('files','readwrite',s=>s.put(buf,id));
+      await saveMeta({id,type,name:info.name||f.name.replace(/\.[^.]+$/,''),cover:info.cover,pos:null,marks:[],added:Date.now()});
+    }catch(err){toast('Could not read “'+f.name+'”')}
+  }
+  renderLibrary();show('library');
+};
+async function epubInfo(buf){
+  const b=ePub(buf.slice(0),{replacements:'base64'});await b.ready;
+  const md=await b.loaded.metadata;let cover=null;
+  try{if(b.cover)cover=await b.archive.getBase64(b.cover)}catch(e){}
+  b.destroy();return{name:md.title,cover};
+}
+async function pdfInfo(buf){
+  const d=await pdfjsLib.getDocument({data:new Uint8Array(buf.slice(0))}).promise;
+  const p=await d.getPage(1);const v=p.getViewport({scale:1});const vp=p.getViewport({scale:300/v.width});
+  const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
+  await p.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;
+  const cover=c.toDataURL('image/jpeg',.8);d.destroy();return{name:null,cover};
+}
+
+/* ---------- library ---------- */
+$('#openLib').onclick=()=>{renderLibrary();show('library')};
+async function renderLibrary(){
+  const g=$('#grid');const books=(await allMeta()).sort((a,b)=>(b.opened||b.added)-(a.opened||a.added));
+  g.innerHTML=books.length?'':'<p class="empty">No books yet. Tap + to upload an EPUB or PDF.</p>';
+  for(const m of books){
+    const c=document.createElement('div');c.className='card';
+    const open=document.createElement('button');open.style.width='100%';open.style.textAlign='left';
+    open.innerHTML=(m.cover?'<img class="cover" alt="">':'<div class="cover"></div>')+'<span></span>';
+    if(m.cover)open.querySelector('img').src=m.cover;else open.querySelector('.cover').textContent=m.name;
+    open.querySelector('span').textContent=m.name;open.onclick=()=>openBook(m);
+    const del=document.createElement('button');del.className='del';del.textContent='✕';del.setAttribute('aria-label','Delete '+m.name);
+    del.onclick=async()=>{if(del.dataset.sure){await tx('meta','readwrite',s=>s.delete(m.id));await tx('files','readwrite',s=>s.delete(m.id));renderLibrary()}
+      else{del.dataset.sure=1;del.textContent='Del?';del.style.width='52px';del.style.borderRadius='14px';toast('Tap again to delete');}};
+    c.append(open,del);g.append(c);
+  }
+}
+
+/* ---------- reader ---------- */
+async function openBook(m){
+  cur=m;cur.opened=Date.now();saveMeta(cur);$('#rtitle').textContent=m.name;$('#pg').textContent='Loading…';show('reader');
+  const buf=await getFile(m.id);const v=$('#view');v.innerHTML='';v.className=m.type==='pdf'?'pdf':'';
+  if(m.type==='epub'){
+    book=ePub(buf,{replacements:'base64'});
+    await book.ready;
+    fixed=((book.packaging&&book.packaging.metadata.layout)||'')==='pre-paginated';
+    rend=book.renderTo(v,{width:'100%',height:'100%',spread:'none',flow:'paginated'});
+    /* The book's own stylesheets arrive as data: links, which this page's security rules block.
+       Turn each one into an inline <style> so the book looks exactly like the original file. */
+    rend.hooks.content.register(c=>{const d=c.document;
+      d.querySelectorAll('link[rel~="stylesheet"]').forEach(l=>{const h=l.getAttribute('href')||'';if(!h.startsWith('data:'))return;
+        try{const b=h.slice(h.indexOf(',')+1);
+          const css=h.includes(';base64,')?new TextDecoder().decode(Uint8Array.from(atob(b),ch=>ch.charCodeAt(0))):decodeURIComponent(b);
+          const s=d.createElement('style');s.textContent=css;l.replaceWith(s)}catch(e){}});
+      if(!fixed&&d.body)d.body.style.background='#FFFFFF'});
+    if(!fixed)rend.themes.fontSize(fs+'%');
+    rend.on('relocated',loc=>{const d=loc.start.displayed;
+      label='Chapter '+(loc.start.index+1)+', page '+d.page+' of '+d.total;
+      cur.pos=loc.start.cfi;$('#pg').textContent=label;saveMeta(cur);markState()});
+    try{await rend.display(m.pos||undefined)}catch(e){await rend.display()}
+  }else{
+    pdf=await pdfjsLib.getDocument({data:new Uint8Array(buf)}).promise;
+    cur.pos=Math.min(cur.pos||1,pdf.numPages);await drawPdf();
+  }
+}
+async function drawPdf(){
+  if(!pdf||busy)return;busy=true;
+  const v=$('#view');const p=await pdf.getPage(cur.pos);const base=p.getViewport({scale:1});
+  const s=(v.clientWidth-12)/base.width*(fs/120);const dpr=devicePixelRatio||1;
+  const vp=p.getViewport({scale:s*dpr});const c=document.createElement('canvas');
+  c.width=vp.width;c.height=vp.height;c.style.width=(vp.width/dpr)+'px';c.style.height=(vp.height/dpr)+'px';
+  await p.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;
+  v.innerHTML='';v.append(c);v.scrollTop=0;busy=false;
+  label='Page '+cur.pos+' of '+pdf.numPages;$('#pg').textContent=label;saveMeta(cur);markState();
+}
+function turn(dir){
+  if(rend)dir>0?rend.next():rend.prev();
+  else if(pdf&&!busy){const n=cur.pos+dir;if(n>=1&&n<=pdf.numPages){cur.pos=n;drawPdf()}}
+}
+$('#prev').onclick=()=>turn(-1);$('#next').onclick=()=>turn(1);
+let fs=120;try{fs=+localStorage.getItem('fs')||120}catch(e){}
+function zoom(d){fs=Math.max(80,Math.min(240,fs+d));try{localStorage.setItem('fs',fs)}catch(e){}
+  if(rend&&fixed){toast('This book has fixed pages, shown exactly as designed');return}
+  if(rend)rend.themes.fontSize(fs+'%');else if(pdf)drawPdf();toast('Text size '+fs+'%')}
+$('#smaller').onclick=()=>zoom(-15);$('#bigger').onclick=()=>zoom(15);
+addEventListener('keydown',e=>{if(!$('#reader').classList.contains('on'))return;if(e.key==='ArrowRight')turn(1);if(e.key==='ArrowLeft')turn(-1)});
+let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{if(pdf)drawPdf()},200)});
+$('#closeBook').onclick=()=>{
+  if(book){book.destroy();book=null;rend=null}
+  if(pdf){pdf.destroy();pdf=null}
+  $('#view').innerHTML='';renderLibrary();show('library');
+};
+
+/* ---------- bookmarks ---------- */
+const hasMark=()=>cur&&cur.marks.findIndex(k=>k.pos===cur.pos);
+function markState(){const on=hasMark()>-1;$('#markBtn').textContent=on?'★':'☆';$('#markBtn').style.color=on?'var(--accent)':''}
+$('#markBtn').onclick=()=>{const i=hasMark();
+  if(i>-1){cur.marks.splice(i,1);toast('Bookmark removed')}else{cur.marks.push({pos:cur.pos,label});toast('Page bookmarked')}
+  saveMeta(cur);markState()};
+$('#listBtn').onclick=()=>{
+  const l=$('#mlist');l.innerHTML=cur.marks.length?'':'<p style="color:var(--muted)">No bookmarks yet. Tap ☆ on a page to add one.</p>';
+  cur.marks.forEach((k,i)=>{const r=document.createElement('div');r.className='mk';
+    r.innerHTML='<button></button><button class="icon" aria-label="Remove bookmark">✕</button>';
+    r.firstChild.textContent=k.label;
+    r.firstChild.onclick=()=>{$('#marks').classList.remove('on');if(rend)rend.display(k.pos);else{cur.pos=k.pos;drawPdf()}};
+    r.lastChild.onclick=()=>{cur.marks.splice(i,1);saveMeta(cur);markState();$('#listBtn').onclick()};l.append(r)});
+  $('#marks').classList.add('on')};
+$('#marks').onclick=e=>{if(e.target.id==='marks')e.currentTarget.classList.remove('on')};
+
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+const CapApp=window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.App;
+if(CapApp)CapApp.addListener('backButton',()=>{if($('#marks').classList.contains('on'))$('#marks').classList.remove('on');else if($('#reader').classList.contains('on'))$('#closeBook').click();else if($('#library').classList.contains('on'))show('home');else CapApp.exitApp()});
+openDB().then(d=>db=d).catch(()=>toast('Storage is unavailable, so books cannot be saved in this browser'));
+</script>
+</body>
+</html>
